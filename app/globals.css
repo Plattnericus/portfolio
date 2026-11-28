@@ -525,6 +525,31 @@ main {
   min-height: 520px;
 }
 
+/*
+ * The name printed in characters, where the world would draw it, for a
+ * browser that cannot draw the world (Hero.tsx); the loader's letters fly
+ * onto it
+ */
+.hero-word {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2ch;
+  font-size: min(0.85vw, 2.6svh);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--fg);
+  pointer-events: none;
+}
+
+.hero-word pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre;
+}
+
 .hero-foot {
   position: absolute;
   left: 0;
@@ -1808,9 +1833,12 @@ main {
   font-size: var(--fs-s);
 }
 
+/* the full width between the margins (100 % from the left margin ran past
+   the right edge and cut off the full stop) */
 @media (max-width: 720px) {
   .ct-title {
-    width: 100%;
+    width: auto;
+    right: var(--pad);
   }
 }
 

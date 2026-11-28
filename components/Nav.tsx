@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { onFrame } from "@/lib/loop";
+import { viewH } from "@/lib/viewport";
 import { getLenis, scrollToTarget } from "@/lib/motion";
 import { bindHoverScramble, scramble } from "@/lib/scramble";
 import { SHELL_EVENT } from "@/lib/secrets";
@@ -46,10 +47,11 @@ export default function Nav() {
     offs.push(
       onFrame(() => {
         const y = getLenis()?.scroll ?? window.scrollY;
-        if (y === lastY && window.innerHeight === lastH) return;
+        const vh = viewH();
+        if (y === lastY && vh === lastH) return;
         lastY = y;
-        lastH = window.innerHeight;
-        const mid = window.innerHeight / 2;
+        lastH = vh;
+        const mid = vh / 2;
         let id = current;
         for (const s of sections) {
           const r = s.getBoundingClientRect();
@@ -64,7 +66,7 @@ export default function Nav() {
           if (store.get().intro) scramble(chapterRef.current, { text: label, duration: 0.5, spread: 0.8 });
           else chapterRef.current.textContent = label;
         }
-        const max = document.documentElement.scrollHeight - window.innerHeight;
+        const max = document.documentElement.scrollHeight - vh;
         const pct = Math.round((y / Math.max(1, max)) * 100);
         if (pct !== lastPct && pctRef.current) {
           lastPct = pct;

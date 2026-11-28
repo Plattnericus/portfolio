@@ -3,7 +3,9 @@
 import { useEffect, useRef } from "react";
 import { WeatherLayer } from "@/lib/ascii/weather";
 import { onFrame, prefersReducedMotion } from "@/lib/loop";
+import { getLenis } from "@/lib/motion";
 import type { Season } from "@/lib/seasons";
+import { viewH } from "@/lib/viewport";
 import { getWorld } from "@/lib/world/state";
 
 /** the season's weather over every page, until the page is reloaded */
@@ -33,8 +35,8 @@ export default function Weather({ season }: { season: Season | null }) {
       if (still) return;
       const dt = last ? Math.min(0.05, t - last) : 0.016;
       last = t;
-      const y = window.scrollY;
-      const limit = window.innerHeight * 0.5;
+      const y = getLenis()?.scroll ?? window.scrollY;
+      const limit = viewH() * 0.5;
       const scrolled = Math.max(-limit, Math.min(limit, y - scrollY));
       scrollY = y;
       w.setWorld(getWorld());

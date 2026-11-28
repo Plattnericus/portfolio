@@ -16,7 +16,9 @@ const HOLD_MS = 550;
 const QUIET_MS = 220;
 
 /**
- * The flight ends at a giant @, faced square on. The address is set large
+ * The flight ends at a giant @, faced square on. It is only there for this:
+ * it builds up cell by cell as the camera turns to it, so it never shows
+ * through anything before (the projects). The address is set large
  * and plain, so it reads at a glance and can be copied in one click. As the
  * footer comes in, the @ falls apart into nothing, cell by cell, before the
  * camera tips up; scrolling back builds it again.
@@ -30,7 +32,22 @@ export default function Contact() {
 
   useEffect(() => {
     const footer = document.querySelector<HTMLElement>("#footer");
-    if (!footer) return;
+    const contact = document.querySelector<HTMLElement>("#contact");
+    if (!footer || !contact) return;
+    // the @ is not there before: it builds up, cell by cell, in the second
+    // half of the camera's turn to it, once it is in the picture (the turn
+    // runs from contact's top at 60 % of the screen to 20 %, see
+    // lib/world/path.ts), and is whole when the camera faces it
+    const build = (st: ScrollTrigger) => {
+      worldState.atIn = st.progress;
+    };
+    const arrive = ScrollTrigger.create({
+      trigger: contact,
+      start: "top 48%",
+      end: "top 20%",
+      onUpdate: build,
+      onRefresh: build,
+    });
     const set = (st: ScrollTrigger) => {
       worldState.atGone = st.progress;
     };
@@ -106,6 +123,7 @@ export default function Contact() {
     window.addEventListener("keydown", letGo, true);
 
     return () => {
+      arrive.kill();
       st.kill();
       stop.kill();
       window.removeEventListener("wheel", onWheel);
@@ -113,6 +131,7 @@ export default function Contact() {
       window.removeEventListener("keydown", letGo, true);
       window.clearTimeout(timer);
       if (phase !== "idle") getLenis()?.start();
+      worldState.atIn = 0;
       worldState.atGone = 0;
     };
   }, []);

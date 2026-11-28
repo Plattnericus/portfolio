@@ -3,7 +3,7 @@ import { countGlyphs } from "../ascii/stats";
 import { compileSoon } from "./compile";
 import { site } from "../site";
 import { digitField, textField, type TextField } from "./sdf-text";
-import { fovFit } from "./path";
+import { fovFit } from "./frame";
 import { Starfield } from "./stars";
 import { CUTS, LETTERS, Z, asciiCells, asciiGlyphs, fullVertex, sceneFragment } from "./shaders";
 import { designUnit } from "../unit";
@@ -95,8 +95,13 @@ export class World {
   private blank: DataTexture;
   private balls = Array.from({ length: 5 }, () => new Vector4());
   morph = 0;
-  /** how far the @ has dissolved before the footer, 0..1 */
-  atGone = 0;
+  /**
+   * How much of the @ is missing, 0..1: all of it until contact comes in,
+   * none while contact is on screen, all again before the footer
+   */
+  atGone = 1;
+  /** how much of the wordmark is there, 0..1, when it builds up on its own (see Loader) */
+  textIn = 1;
   /** the old loading counter; off unless a scene asks for it (see buildDigits) */
   digits: [number, number, number] | null = null;
   /** the old corridor of 3D screens; the projects play as 2D films now */
@@ -129,6 +134,9 @@ export class World {
       powerPreference: "high-performance",
     });
     this.renderer.setClearColor(0x000000, 0);
+    // reading back every shader's log makes the page wait for the compiler;
+    // the shaders are fixed, so only development needs to hear about errors
+    this.renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
     this.software = softwareGL(this.renderer.getContext());
     this.sceneRT = new WebGLRenderTarget(2, 2, {
       type: HalfFloatType,
@@ -177,6 +185,7 @@ export class World {
         uVidB: { value: -1 },
         uScreensOn: { value: 1 },
         uTextOn: { value: 1 },
+        uTextIn: { value: 1 },
         uLetter: { value: this.letterU },
         uLetterEdge: { value: new Array<number>(LETTERS + 1).fill(0) },
         uLetterCount: { value: 0 },
@@ -303,8 +312,8 @@ export class World {
   }
 
   /** the 3D counter's digits, only built when something wants to show them */
-  buildDigits(displayFont: string) {
-    const digits = digitField(displayFont, 2.6);
+  async buildDigits(displayFont: string) {
+    const digits = await digitField(displayFont, 2.6);
     const u = this.sceneMat.uniforms;
     u.tDigits.value = digits.texture;
     u.uDigitSlot.value.copy(digits.slot);
@@ -337,6 +346,7 @@ export class World {
   }
 
   resize(width: number, height: number) {
+    this.dropQueued();
     this.width = width;
     this.height = height;
     // without a GPU every device pixel is drawn and copied by the CPU
@@ -467,7 +477,11 @@ export class World {
       this.render(0, 0.016, null, upto);
       await idle(gl);
     }
+    // shown again, the canvas is copied back once: let that happen now, with
+    // nothing else queued, and not in the frame where the page's first real
+    // frame is queued (the copy would wait for all of it)
     canvas.style.visibility = "";
+    await frames(2);
   }
 
   /**
@@ -536,6 +550,7 @@ export class World {
     // the @ turns to face the camera, so it is never seen at an angle
     su.uAtYaw.value = Math.atan2(this.pose.pos.x, this.pose.pos.z - Z.at);
     su.uAtGone.value = this.atGone;
+    su.uTextIn.value = this.textIn;
     // the object turns to face the camera, with a slow sway
     su.uBlobSpin.value = Math.atan2(this.pose.pos.x, this.pose.pos.z - Z.blob) + Math.sin(time * 0.4) * 0.25;
     for (let i = 0; i < 5; i++) {
@@ -610,9 +625,54 @@ export class World {
     this.renderer.render(this.quadScene, this.quadCam);
     this.renderer.setRenderTarget(null);
     if (upto < 4) return;
+    this.present();
+  }
+
+  /** the last pass: the characters onto the canvas */
+  private present() {
+    this.renderer.setRenderTarget(null);
     this.quad.material = this.glyphMat;
     this.renderer.render(this.quadScene, this.quadCam);
     countGlyphs(this.cols * this.rows);
+  }
+
+  /** without a GPU: a frame whose heavy passes are queued, until the GPU process is done with them */
+  private queued: WebGLSync | null = null;
+
+  /** a frame is on its way to the canvas (see renderSoft) */
+  get waiting() {
+    return this.queued !== null;
+  }
+
+  /**
+   * Without a GPU the canvas is read back each time a frame goes on screen,
+   * and the page's thread sits and waits until the software renderer has
+   * finished everything drawn so far, well over 10 ms a frame. So the heavy
+   * passes (scene, stars, cells) are queued first, and the light last one
+   * that puts the characters on the canvas follows only once the GPU process
+   * reports them done, polled each frame, never waited on.
+   */
+  renderSoft(time: number, dt: number, pointer: { x: number; y: number } | null) {
+    const gl = this.renderer.getContext();
+    if (!("fenceSync" in gl)) return this.render(time, dt, pointer);
+    if (this.queued) {
+      if (gl.getSyncParameter(this.queued, gl.SYNC_STATUS) !== gl.SIGNALED) return;
+      gl.deleteSync(this.queued);
+      this.queued = null;
+      this.present();
+      return;
+    }
+    this.render(time, dt, pointer, 3);
+    this.queued = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+  }
+
+  /** forget a queued frame (its targets are about to change) */
+  private dropQueued() {
+    if (!this.queued) return;
+    const gl = this.renderer.getContext();
+    if ("deleteSync" in gl) gl.deleteSync(this.queued);
+    this.queued = null;
   }
 
   /**
@@ -669,6 +729,7 @@ export class World {
   }
 
   dispose() {
+    this.dropQueued();
     this.sceneRT.dispose();
     this.cellsRT.dispose();
     this.stars.dispose();
@@ -689,6 +750,20 @@ function softwareGL(gl: WebGLRenderingContext | WebGL2RenderingContext) {
   } catch {
     return false;
   }
+}
+
+/** after `n` frames (or a moment, in a tab that draws none) */
+function frames(n: number) {
+  return new Promise<void>((done) => {
+    const t = window.setTimeout(done, 50 * n);
+    const step = (k: number) =>
+      requestAnimationFrame(() => {
+        if (k > 1) return step(k - 1);
+        window.clearTimeout(t);
+        done();
+      });
+    step(n);
+  });
 }
 
 /** resolves once the GPU process has done everything asked of it so far, polled, never waited on */

@@ -77,6 +77,8 @@ export const sceneFragment = /* glsl */ `
   uniform float uVidB;
   uniform float uScreensOn;
   uniform float uTextOn;
+  // how much of the wordmark has come in, cell by cell, 0..1 (1 = whole)
+  uniform float uTextIn;
   // the wordmark turned about its middle: yaw, pitch (radians; the whirl)
   uniform vec2 uTilt;
   // cuts the cursor makes through the wordmark: text-local xyz, radius
@@ -391,8 +393,9 @@ export const sceneFragment = /* glsl */ `
       }
     }
 
-    // the at sign
-    {
+    // the at sign, only while it is there at all (it builds up as contact
+    // comes in and falls apart before the footer; uAtGone 1 is none of it)
+    if (uAtGone < 0.999) {
       vec3 q = p - vec3(0.0, 0.0, ZA);
       // turned to face the camera (uAtYaw), so it is always seen square on;
       // only a breath of sway, never enough to show its sides
@@ -440,11 +443,20 @@ export const sceneFragment = /* glsl */ `
     }
 
     float m = h.y;
-    // the @ leaves before the footer comes in: cell by cell, at random,
-    // the lower ones first (uAtGone runs 0..1; the scene has 2x2 px a cell)
+    // the @ comes and goes cell by cell, at random, the lower ones first:
+    // built up as contact comes in, gone before the footer (uAtGone runs
+    // 0..1; the scene has 2x2 px a cell)
     if (uAtGone > 0.0 && abs(m - 4.0) < 0.5) {
       float key = hash(floor(gl_FragCoord.xy * 0.5)) * 0.75 + vUv.y * 0.25;
       if (key < uAtGone * 1.01) {
+        gl_FragColor = vec4(0.0);
+        return;
+      }
+    }
+    // the same for the wordmark when it comes in on its own (uTextIn 0..1)
+    if (uTextIn < 1.0 && abs(m - 1.0) < 0.5) {
+      float key = hash(floor(gl_FragCoord.xy * 0.5) + 7.0) * 0.75 + vUv.y * 0.25;
+      if (key >= uTextIn) {
         gl_FragColor = vec4(0.0);
         return;
       }

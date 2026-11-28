@@ -14,6 +14,7 @@ import Reveal from "@/components/Reveal";
 import Skills from "@/components/Skills";
 import Work from "@/components/Work";
 import WorldCanvas from "@/components/WorldCanvas";
+import { NAME_ART } from "@/lib/ascii/name-art";
 import { projects, site, skills } from "@/lib/site";
 
 /** when this page was built: the profile's last change for search engines */
@@ -90,10 +91,11 @@ export default function Page() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
       <WorldCanvas />
-      <Loader />
+      {/* the letters are drawn here, on the server: the page's script never has to */}
+      <Loader art={NAME_ART} />
       <Nav />
       <main>
-        <Hero />
+        <Hero art={NAME_ART} />
         <About />
         <Skills />
         <Principles />

@@ -45,7 +45,7 @@ A 3D world you fly through by scrolling, drawn entirely in text characters.</p>
 
 | | |
 | --- | --- |
-| **Loader** | The intro of the very first plattnericus.dev, with the exit of lenis.dev. On black, the five letters of the name rise out of their slots in a zigzag, in orange. Under the curtain the real 3D wordmark waits, each letter in the same place; the curtain shoots up, every letter turns into its 3D self as the edge passes, and all of them fly into line. Server-rendered, so it moves from the first paint. |
+| **Loader** | The intro of the very first plattnericus.dev, with the exit of lenis.dev. On black, the five letters of the name rise out of their slots in a zigzag, in orange. Under the curtain the real 3D wordmark waits, each letter in the same place; the curtain shoots up, every letter turns into its 3D self as the edge passes, and all of them fly into line. Server-rendered, so it moves from the first paint. It never leaves the name out: it waits for the world while it is coming, plays from the start in a tab opened in the background, lets a late world build the name up cell by cell, and without WebGL prints the name in the hero. |
 | **Hero** | `NEXOR` as solid 3D letters, lit by the cursor, which also cuts glowing channels through them that grow back. Scrolling flies the camera through the O. |
 | **About** | "I build things that run.", printed row by row by an ASCII print head, while a build log runs beside it. |
 | **Tools** | The camera circles an object that becomes a symbol for each tool: an atom, a wireframe cube, `</>`, containers, a cloud, a network, a padlock. |
@@ -53,7 +53,7 @@ A 3D world you fly through by scrolling, drawn entirely in text characters.</p>
 | **Enter** | The name grows from a speck until the camera is inside the X, then falls away into hyperspace. |
 | **Work** | Every project as a colour ASCII film, with two live numbers of its own that count up as it arrives. Hover `source` and the screen prints real code from its repository instead. |
 | **All projects** | A terminal listing with a monitor beside it: the site preview under the cursor, or over `code`, a random excerpt of the real code. |
-| **Contact** | A giant `@` in 3D, a thin plate always facing the camera, and the address, large and plain, with a copy button. A fast wheel or trackpad scroll comes to rest here once; one more scroll goes on, and the `@` falls apart into characters before the footer comes in. |
+| **Contact** | A giant `@` in 3D, a thin plate always facing the camera, and the address, large and plain, with a copy button. The `@` is only there for this: it builds up cell by cell as the camera turns to it, so it never shows behind the projects. A fast wheel or trackpad scroll comes to rest here once; one more scroll goes on, and the `@` falls apart into characters before the footer comes in. |
 | **Footer** | One screen on every device: the links as a file tree, a quote, and the name mirrored in water in characters that ripples under the cursor. |
 | **404** | A black hole with a lensed accretion disk that slowly pulls the page in. |
 
@@ -155,17 +155,19 @@ Measured on the production build in Chrome on the development machine.
 - One shared GSAP ticker drives Lenis, the world and every canvas; canvases draw only while visible.
 - Which character a cell shows is decided once per cell (about 11,000 on a laptop screen), not once per pixel, so a retina display costs barely more than a standard one.
 - Films are converted to characters only when the video shows a new frame, not at the display's refresh rate.
-- Layout is read only when the page has moved.
+- Layout is read only when the page has moved, and the window's size only after a resize (reading it in a frame forces a style pass).
 
 **Loading.**
 
-- The world's shaders compile in parallel, off the thread that draws the page (`KHR_parallel_shader_compile`), from the moment the page mounts, so a refresh never stalls the loader's letters. Its distance fields are built in separate short tasks.
+- three.js and the world are a chunk of their own, asked for as soon as the page starts and evaluated in a task of their own, not in the one that hydrates the page.
+- The world's shaders compile in parallel, off the thread that draws the page (`KHR_parallel_shader_compile`), from the moment the page mounts, so a refresh never stalls the loader's letters. Its distance fields are built in slices of a few milliseconds.
+- The loader's letters are drawn on the server; the page's script never computes them.
 - Behind the loader's closed curtain the world rests, and the 3D letters follow the clock of the printed letters' own CSS transition, so the two cannot drift apart.
 - The shell and everything hidden are separate chunks, loaded once the loader is gone and the browser is idle.
 - Project films load one ahead. A clip that fails to load is asked for again, and while a new one buffers the monitor keeps the last frame instead of dropping to static.
 - `prefers-reduced-motion` gets a calm, static page.
 
-**Without a GPU.** Where WebGL runs in software (SwiftShader, llvmpipe, a VM; PageSpeed Insights' lab runs behave the same) the browser copies every frame of the canvas back on the page's main thread, which alone kept that thread fully busy. So there the world is drawn at a device pixel ratio of 1 and only in frames where something on it changes (the camera, the cursor, an effect still running), and the loader's letters wait in their places instead of flying in. Its shaders are compiled while the fonts load, the first frame goes into the offscreen targets pass by pass and then onto a hidden canvas, each step waiting on a GPU fence instead of blocking, and the distance fields are built in short tasks. A reload always starts at the top: the browser's own scroll restoration is switched off in the `<head>`, before anything is laid out.
+**Without a GPU.** Where WebGL runs in software (SwiftShader, llvmpipe, a VM; PageSpeed Insights' lab runs behave the same) the browser copies every frame of the canvas back on the page's main thread, which alone kept that thread fully busy. So there the world is drawn at a device pixel ratio of 1 and only in frames where something on it changes (the camera, the cursor, an effect still running), and the loader's letters wait in their places instead of flying in. Its shaders are compiled while the fonts load, the first frame goes into the offscreen targets pass by pass and then onto a hidden canvas, each step waiting on a GPU fence instead of blocking, and the distance fields are built in short tasks. Every later frame queues its heavy passes first and puts the characters on the canvas only once a fence says they are done, so copying the canvas back never waits for the software renderer. A reload always starts at the top: the browser's own scroll restoration is switched off in the `<head>`, before anything is laid out.
 
 ## SEO, accessibility and privacy
 

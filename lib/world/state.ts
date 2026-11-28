@@ -11,6 +11,8 @@ export const worldState = {
   covered: 0,
   /** extra camera roll in radians on top of the path (the `roll` secret) */
   roll: 0,
+  /** how far the @ has built up as contact comes in, 0..1 (Contact); none of it before */
+  atIn: 0,
   /** how far the @ has dissolved as the footer comes in, 0..1 (Contact) */
   atGone: 0,
   /** extra hyperspace push (the shell's `warp`), decays by itself */
@@ -30,10 +32,23 @@ export function pulse(x: number, y: number, strength = 1) {
  */
 let current: World | null = null;
 let waiting: ((w: World) => void)[] = [];
+/** this browser cannot draw the world (no WebGL, or building it threw) */
+let failed = false;
+let failing: (() => void)[] = [];
 
 /** resolves with the world as soon as there is one */
 export function whenWorld(): Promise<World> {
   return current ? Promise.resolve(current) : new Promise((res) => waiting.push(res));
+}
+
+/** the world once there is one, or null as soon as it is known there will be none */
+export function worldOrNone(): Promise<World | null> {
+  if (current) return Promise.resolve(current);
+  if (failed) return Promise.resolve(null);
+  return new Promise((res) => {
+    waiting.push(res);
+    failing.push(() => res(null));
+  });
 }
 
 /** the world being shown, or null */
@@ -44,7 +59,22 @@ export function getWorld() {
 export function setWorld(w: World | null) {
   current = w;
   if (!w) return;
+  failed = false;
+  failing = [];
   const ready = waiting;
   waiting = [];
   ready.forEach((res) => res(w));
+}
+
+/** there will be no world on this page: whoever waits for one goes on without */
+export function failWorld() {
+  if (current) return;
+  failed = true;
+  const gone = failing;
+  failing = [];
+  gone.forEach((f) => f());
+}
+
+export function worldFailed() {
+  return failed;
 }

@@ -47,8 +47,13 @@ export function mergeStats(list: Project[], ...sets: (Stats["projects"] | null |
   return out;
 }
 
-const whole = new Intl.NumberFormat("en-US");
-const tenths = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+/** made on first use: building a number format costs the page's start a few ms */
+let formats: { whole: Intl.NumberFormat; tenths: Intl.NumberFormat } | null = null;
+const fmt = () =>
+  (formats ??= {
+    whole: new Intl.NumberFormat("en-US"),
+    tenths: new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+  });
 
 export type CountStyle = { format?: "compact"; suffix?: string };
 
@@ -60,6 +65,7 @@ export type CountStyle = { format?: "compact"; suffix?: string };
 function formatFor(final: number, { format, suffix = "" }: CountStyle) {
   const unit = final >= 1e6 ? 1e6 : format === "compact" && final >= 1e3 ? 1e3 : 0;
   const mark = unit === 1e6 ? "M" : "k";
+  const { whole, tenths } = fmt();
   return (v: number) => (unit ? `${tenths.format(v / unit)}${mark}` : whole.format(Math.round(v))) + suffix;
 }
 /**

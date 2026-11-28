@@ -9,6 +9,8 @@
  * moved, and now and then for things that appear or change.
  */
 
+import { viewH } from "../viewport";
+
 const BOXES = [".wk-screen", ".ix-screen", ".ft-water", ".sn-panel", ".ach"];
 /** without scrolling, measure again every this many frames */
 const IDLE_EVERY = 24;
@@ -37,7 +39,7 @@ export class Surfaces {
       this.found = 0;
       this.boxes = Array.from(document.querySelectorAll(BOXES.join(",")));
     }
-    const h = window.innerHeight;
+    const h = viewH();
     const out: Ledge[] = [];
     this.boxes.forEach((el, i) => {
       const r = el.getBoundingClientRect();

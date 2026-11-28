@@ -1,3 +1,4 @@
+import { nextTask, slicer } from "../yield";
 import { ClampToEdgeWrapping, DataTexture, DataUtils, HalfFloatType, LinearFilter, RedFormat, Vector2 } from "three";
 
 /*
@@ -32,8 +33,12 @@ function edt1d(f: Float64Array, n: number, d: Float64Array, v: Int32Array, z: Fl
   }
 }
 
-/** squared distance from every pixel to the nearest pixel where mask is true */
-function edt(mask: Uint8Array, w: number, h: number): Float64Array {
+/**
+ * Squared distance from every pixel to the nearest pixel where mask is true.
+ * Column by column, then row by row; `breathe` is awaited between them, so
+ * the job can be spread over many short tasks.
+ */
+async function edt(mask: Uint8Array, w: number, h: number, breathe: () => Promise<void>): Promise<Float64Array> {
   const grid = new Float64Array(w * h);
   for (let i = 0; i < w * h; i++) grid[i] = mask[i] ? 0 : INF;
   const n = Math.max(w, h);
@@ -45,11 +50,13 @@ function edt(mask: Uint8Array, w: number, h: number): Float64Array {
     for (let y = 0; y < h; y++) f[y] = grid[y * w + x];
     edt1d(f, h, d, v, z);
     for (let y = 0; y < h; y++) grid[y * w + x] = d[y];
+    if ((x & 15) === 15) await breathe();
   }
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) f[x] = grid[y * w + x];
     edt1d(f, w, d, v, z);
     for (let x = 0; x < w; x++) grid[y * w + x] = d[x];
+    if ((y & 3) === 3) await breathe();
   }
   return grid;
 }
@@ -74,13 +81,12 @@ export type TextField = {
 /** how many columns across the text are looked at for its tops */
 const TOPS_ACROSS = 360;
 
-/** a fresh task, so a long job lets the page breathe between its steps */
-const nextTask = () => new Promise<void>((res) => setTimeout(res, 0));
 
 /**
  * Renders `text` centred into a w x h canvas, then turns it into a signed
- * distance field whose width maps to `worldWidth`. Each step (raster, the
- * two distance transforms, the encoding) runs in a task of its own.
+ * distance field whose width maps to `worldWidth`. The work is cut into
+ * short tasks (a few ms each), so the page stays responsive while the
+ * loader runs, even on a slow phone.
  */
 export async function textField(
   text: string,
@@ -136,15 +142,13 @@ export async function textField(
     }
   }
   await nextTask();
-  const dOut = edt(inside, w, h);
-  await nextTask();
-  const dIn = edt(outside, w, h);
-  await nextTask();
+  const breathe = slicer(4);
+  const dOut = await edt(inside, w, h, breathe);
+  const dIn = await edt(outside, w, h, breathe);
   const scale = opts.worldWidth / w;
   const data = new Uint16Array(w * h);
   for (let py = 0; py < h; py++) {
-    // the encoding in two halves, it is as long as a transform
-    if (py === h >> 1) await nextTask();
+    if ((py & 7) === 7) await breathe();
     for (let px = 0; px < w; px++) {
       const i = py * w + px;
       const sd = (Math.sqrt(dOut[i]) - Math.sqrt(dIn[i])) * scale;
@@ -170,7 +174,7 @@ export async function textField(
 }
 
 /** ten digits side by side in one field, each in its own equal slot */
-export function digitField(family: string, worldDigitWidth: number, weight = 900) {
+export async function digitField(family: string, worldDigitWidth: number, weight = 900) {
   const slotW = 160;
   const h = 240;
   const can = document.createElement("canvas");
@@ -192,8 +196,9 @@ export function digitField(family: string, worldDigitWidth: number, weight = 900
     inside[i] = a ? 1 : 0;
     outside[i] = a ? 0 : 1;
   }
-  const dOut = edt(inside, w, h);
-  const dIn = edt(outside, w, h);
+  const breathe = slicer(4);
+  const dOut = await edt(inside, w, h, breathe);
+  const dIn = await edt(outside, w, h, breathe);
   const scale = worldDigitWidth / slotW;
   const data = new Uint16Array(w * h);
   for (let py = 0; py < h; py++) {

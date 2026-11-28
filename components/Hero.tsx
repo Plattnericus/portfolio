@@ -1,18 +1,30 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { prefersReducedMotion } from "@/lib/loop";
 import { ScrollTrigger, gsap, scrollToTarget } from "@/lib/motion";
 import { scramble } from "@/lib/scramble";
 import { site } from "@/lib/site";
 import { store } from "@/lib/store";
+import { worldOrNone } from "@/lib/world/state";
 
 /**
  * The wordmark itself lives in the world; under it only what this is, and
- * a falling cue that the way on is down.
+ * a falling cue that the way on is down. A browser that cannot draw the
+ * world gets the name printed in characters instead (the loader's letters
+ * fly onto it), so the name is always there.
  */
-export default function Hero() {
+export default function Hero({ art }: { art: string[] }) {
   const root = useRef<HTMLElement>(null);
+  const [noWorld, setNoWorld] = useState(false);
+
+  useEffect(() => {
+    let on = true;
+    worldOrNone().then((w) => on && !w && setNoWorld(true));
+    return () => {
+      on = false;
+    };
+  }, []);
 
   useEffect(() => {
     const el = root.current;
@@ -44,6 +56,13 @@ export default function Hero() {
   return (
     <section ref={root} id="hero" className="hero" data-section="hero">
       <h1 className="sr-only">Nexor / Plattnericus, fullstack developer</h1>
+      {noWorld && (
+        <div className="hero-word" aria-hidden="true">
+          {art.map((letter, i) => (
+            <pre key={i}>{letter}</pre>
+          ))}
+        </div>
+      )}
       <div className="hero-foot">
         <p className="hero-role">
           <span data-intro>{site.role.toLowerCase()}</span>
