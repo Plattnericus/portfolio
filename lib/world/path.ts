@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { frameScale, heroDistance } from "./frame";
+import { atFraming, frameScale, heroDistance } from "./frame";
 import { SCREEN, Z } from "./shaders";
 
 export { MAX_FOV_FIT, fovFit, frameScale, heroDistance, wordSpan } from "./frame";
@@ -33,7 +33,6 @@ export function screenCenter(i: number): V3 {
 
 export function buildKeys(oX: number, projects: number, span = 10): Key[] {
   const k = frameScale();
-  const narrow = k > 1.01 ? 1.15 : 1;
   const defs: KeyDef[] = [
     { sel: "#hero", at: 0, view: 0, pos: [0, 0.1, heroDistance(span)], target: [0, 0, 0], fov: 50 },
     { sel: "#about", at: 0, view: 0.6, pos: [oX * 0.7, 0, 4.2], target: [oX, 0, -4], fov: 54 },
@@ -86,22 +85,19 @@ export function buildKeys(oX: number, projects: number, span = 10): Key[] {
   // first contact key, or the turn to the @ starts under the list)
   defs.push({ sel: "#index", at: 1, view: 0.6, pos: [0, 0.6, -114], target: [-30, 6, -116], fov: 50, roll: 0.02 });
 
-  // contact: it turns back to the @ and faces it square on, the @ standing
-  // right of the copy (the camera is moved sideways, not turned, so the @ is
-  // never seen at an angle)
-  const ax = -3.3 / k;
-  defs.push({ sel: "#contact", at: 0, view: 0.2, pos: [ax, -1.1, Z.at + 15 * k], target: [ax, -1.1, Z.at], fov: 50 });
-  defs.push({
-    sel: "#contact",
-    at: 1,
-    view: 1,
-    pos: [ax * 1.05, -1.4 / k, Z.at + 12 * k * narrow],
-    target: [ax * 1.05, -1.4 / k, Z.at],
-    fov: 50,
-  });
+  // contact: it turns back to the @ and faces it, the @ standing right of
+  // the copy (the camera is moved sideways, not turned, so the @ keeps its
+  // round shape)
+  const { dist, x: ax, y: ay } = atFraming();
+  // (twice, a step apart: the curve would otherwise still lean towards the
+  // stars the list looks at, and push the @ off its place)
+  for (const view of [0.2, 0.18]) {
+    defs.push({ sel: "#contact", at: 0, view, pos: [ax, ay, Z.at + dist * 1.25], target: [ax, ay, Z.at], fov: 50 });
+  }
+  defs.push({ sel: "#contact", at: 1, view: 1, pos: [ax, ay, Z.at + dist], target: [ax, ay, Z.at], fov: 50 });
 
   // footer: the camera tips up, away from the @, into open stars
-  defs.push({ sel: "#footer", at: 0, view: 0.6, pos: [ax * 1.05, -1.4 / k, Z.at + 12 * k * narrow], target: [ax * 1.05, 4, Z.at], fov: 50 });
+  defs.push({ sel: "#footer", at: 0, view: 0.6, pos: [ax, ay, Z.at + dist], target: [ax, 4, Z.at], fov: 50 });
   defs.push({ sel: "#footer", at: 1, view: 1, pos: [3, 14, Z.at + 26], target: [-6, 90, Z.at - 20], fov: 52, roll: -0.04 });
 
   const sy = window.scrollY;

@@ -5,7 +5,7 @@ import { site } from "../site";
 import { digitField, textField, type TextField } from "./sdf-text";
 import { fovFit } from "./frame";
 import { Starfield } from "./stars";
-import { CUTS, LETTERS, Z, asciiCells, asciiGlyphs, fullVertex, sceneFragment } from "./shaders";
+import { AT_LENGTH, CUTS, LETTERS, Z, asciiCells, asciiGlyphs, fullVertex, sceneFragment } from "./shaders";
 import { designUnit } from "../unit";
 
 /*
@@ -13,6 +13,10 @@ import { designUnit } from "../unit";
  * it as characters. Everything visual on the site except the
  * DOM type goes through here.
  */
+
+/** the light through the @: how long one run takes, and how often it starts, s */
+const AT_PULSE_TIME = 2.2;
+const AT_PULSE_EVERY = 4.6;
 
 const RAMP = " .,:;-=+*%#@";
 const EDGES = "-/|\\";
@@ -100,6 +104,10 @@ export class World {
    * none while contact is on screen, all again before the footer
    */
   atGone = 1;
+  /** visitors who want less motion: the @ stands still and no light runs through it */
+  still = false;
+  /** how far the @ is turned from facing the camera, radians; eases after the cursor */
+  private atTurn = 0;
   /** how much of the wordmark is there, 0..1, when it builds up on its own (see Loader) */
   textIn = 1;
   /** the old loading counter; off unless a scene asks for it (see buildDigits) */
@@ -172,6 +180,7 @@ export class World {
         uTextSize: { value: new Vector2(1, 1) },
         uAtYaw: { value: 0 },
         uAtGone: { value: 0 },
+        uAtPulse: { value: -1 },
         tDigits: { value: this.blank },
         uDigitSlot: { value: new Vector2(1, 1) },
         uDigits: { value: new Vector3(0, 0, 0) },
@@ -462,10 +471,20 @@ export class World {
    * is drawn while the canvas is hidden (a hidden canvas is not copied), and
    * this resolves once the GPU process reports it done, polled without ever
    * blocking.
+   *
+   * With a GPU the first frame is what makes the driver build its pipelines,
+   * and nothing on screen moves until it has (a quarter of a second the
+   * first time). So it is drawn once `calm` says that nothing is moving.
    */
-  async prime() {
+  async prime(calm: Promise<void>) {
     const gl = this.renderer.getContext();
-    if (!this.software || !("fenceSync" in gl)) return;
+    if (!this.software) {
+      await calm;
+      this.render(0, 0.016, null);
+      if ("fenceSync" in gl) await idle(gl, 4);
+      return;
+    }
+    if (!("fenceSync" in gl)) return;
     // the compiles from warm() first: the first draw asks for their results
     // and would otherwise sit and wait for them
     await idle(gl);
@@ -482,6 +501,13 @@ export class World {
     // frame is queued (the copy would wait for all of it)
     canvas.style.visibility = "";
     await frames(2);
+  }
+
+  /** a shader was refused, or the context is gone: nothing would show. Ask only after prime() */
+  get broken() {
+    const gl = this.renderer.getContext();
+    const programs = this.renderer.info.programs ?? [];
+    return gl.isContextLost() || programs.some((p) => !gl.getProgramParameter(p.program as WebGLProgram, gl.LINK_STATUS));
   }
 
   /**
@@ -547,8 +573,13 @@ export class World {
     this.updateCuts(time, pointer, f, r, up, su.uTanFov.value, aspect);
     su.uTilt.value.set(this.spin, 0);
     su.uMorph.value = this.morph;
-    // the @ turns to face the camera, so it is never seen at an angle
-    su.uAtYaw.value = Math.atan2(this.pose.pos.x, this.pose.pos.z - Z.at);
+    // the @ faces the camera and turns a little: after the cursor, or on its own
+    const turn = this.still ? 0 : pointer ? (pointer.x / this.width - 0.5) * 0.7 : Math.sin(time * 0.6) * 0.3;
+    this.atTurn += (turn - this.atTurn) * 0.06;
+    su.uAtYaw.value = Math.atan2(this.pose.pos.x, this.pose.pos.z - Z.at) + this.atTurn;
+    // the light runs its length in two seconds or so, then rests a little;
+    // where the world only draws on change it would stop half-way, so not there
+    su.uAtPulse.value = this.still || this.software ? -9 : ((time % AT_PULSE_EVERY) / AT_PULSE_TIME) * AT_LENGTH;
     su.uAtGone.value = this.atGone;
     su.uTextIn.value = this.textIn;
     // the object turns to face the camera, with a slow sway
@@ -668,7 +699,7 @@ export class World {
   }
 
   /** forget a queued frame (its targets are about to change) */
-  private dropQueued() {
+  dropQueued() {
     if (!this.queued) return;
     const gl = this.renderer.getContext();
     if ("deleteSync" in gl) gl.deleteSync(this.queued);
@@ -766,16 +797,18 @@ function frames(n: number) {
   });
 }
 
-/** resolves once the GPU process has done everything asked of it so far, polled, never waited on */
-function idle(gl: WebGL2RenderingContext) {
+/** resolves once the GPU process has done everything asked of it so far, polled every `ms`, never waited on */
+function idle(gl: WebGL2RenderingContext, ms = 30) {
   const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   gl.flush();
-  return new Promise<void>((done) => {
+  return new Promise<void>((done, fail) => {
     const poll = () => {
-      if (sync && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) return void setTimeout(poll, 30);
+      // a lost context never reports anything done
+      if (gl.isContextLost()) return fail(new Error("the graphics context was lost"));
+      if (sync && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) return void setTimeout(poll, ms);
       if (sync) gl.deleteSync(sync);
       done();
     };
-    setTimeout(poll, 30);
+    setTimeout(poll, ms);
   });
 }

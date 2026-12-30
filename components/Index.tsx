@@ -55,7 +55,10 @@ export default function Index() {
       let film: VideoAscii | null = null;
       let active = 0;
       let visible = false;
+      let alive = true;
+      offs.push(() => (alive = false));
       fontsReady().then(() => {
+        if (!alive) return;
         // fine characters: the monitor is small, the detail has to come from the cells
         film = new VideoAscii(canvas, family("mono"), 5.5);
         film.frame = true;

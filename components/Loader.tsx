@@ -7,7 +7,7 @@ import { getLenis } from "@/lib/motion";
 import { store } from "@/lib/store";
 import { heroDistance, wordSpan } from "@/lib/world/frame";
 import { Z } from "@/lib/world/shaders";
-import { worldOrNone, worldState } from "@/lib/world/state";
+import { printName, setCalm, worldFailed, worldOrNone, worldState } from "@/lib/world/state";
 import type { Letter, World } from "@/lib/world/world";
 
 /** the start camera, the same as the first key of the camera path (lib/world/path.ts) */
@@ -33,10 +33,10 @@ const PAGE_WAIT_MS = 3000;
  * The world gets this long, counted from when this script runs (on a slow
  * line that is many seconds after the first paint, so it must not count
  * from there). A phone compiling the shaders may need a few seconds. Past
- * this the page opens without the world, and the name builds up as soon as
- * the world is there.
+ * this the page opens with the name printed in the hero, and the world's
+ * builds up in its place as soon as it is there.
  */
-const WORLD_WAIT_MS = 7000;
+const WORLD_WAIT_MS = 4000;
 /** how long the name takes to build up when the world only comes after the curtain */
 const LATE_MS = 900;
 /** the front face of the wordmark (it is extruded 0.34 either side of Z.text) */
@@ -99,9 +99,9 @@ function Stage({ art: letters }: { art: string[] }) {
  * the wordmark: nothing to hand over, nothing to fade.
  *
  * It waits for the fonts and the world, never for the project films, and
- * it never leaves the name behind: a world that comes late builds the name
- * up cell by cell once it is there, and a browser without one gets the
- * printed name in the hero. A tab opened in the background plays the way
+ * it never leaves the name behind: while a world is late, and in a browser
+ * without one, the printed name stands in the hero, and a world that comes
+ * after all builds the name up cell by cell in its place. A tab opened in the background plays the way
  * in when it is first looked at.
  */
 export default function Loader({ art }: { art: string[] }) {
@@ -124,6 +124,9 @@ export default function Loader({ art }: { art: string[] }) {
     };
     /** the world, once it is there */
     let world: World | null = null;
+    // the letters rise first; the world draws its first frame after that
+    setCalm(instant);
+    if (!worldFailed()) printName(false);
     let exiting = false;
     let disposed = false;
     const ready = { world: false, page: document.readyState === "complete", early: false, waited: false };
@@ -289,18 +292,23 @@ export default function Loader({ art }: { art: string[] }) {
       if (ready.early && ready.page && (ready.world || ready.waited)) exit();
     };
 
+    /** the page without a way in, once the world is there or has had its time */
+    let opened = false;
+    const open = () => {
+      if (opened || disposed) return;
+      opened = true;
+      fly();
+      store.set({ intro: true, settled: true });
+      setGone(true);
+    };
+
     (async () => {
       const w = await worldOrNone();
       if (disposed) return;
       if (!w) {
         // no world in this browser: the hero prints the name instead
         ready.world = true;
-        if (instant) {
-          fly();
-          store.set({ intro: true, settled: true });
-          setGone(true);
-          return;
-        }
+        if (instant) return open();
         // the printed name has to be laid out before the letters can fly onto it
         requestAnimationFrame(() => requestAnimationFrame(maybe));
         return;
@@ -310,9 +318,7 @@ export default function Loader({ art }: { art: string[] }) {
       if (instant) {
         w.hideText = false;
         w.textIn = 1;
-        fly();
-        store.set({ intro: true, settled: true });
-        setGone(true);
+        open();
         return;
       }
       if (exiting) {
@@ -335,6 +341,7 @@ export default function Loader({ art }: { art: string[] }) {
       disposed = true;
       stopStep();
       rest(false);
+      setCalm(true);
       if (world) {
         world.hideText = false;
         world.letters = null;
@@ -342,7 +349,13 @@ export default function Loader({ art }: { art: string[] }) {
       }
       timers.forEach((t) => window.clearTimeout(t));
     };
-    if (instant) return cleanup;
+    if (instant) {
+      later(() => {
+        if (!world) printName(true);
+        open();
+      }, WORLD_WAIT_MS);
+      return cleanup;
+    }
 
     // anchor on the rise itself: on a fresh load that is the first paint
     const glyphs = () => Array.from(el.querySelectorAll<HTMLElement>(".loader-curtain .loader-glyph"));
@@ -351,6 +364,7 @@ export default function Loader({ art }: { art: string[] }) {
     const since = Math.max(0, performance.now() - anchor);
     const landed = () => {
       ready.early = true;
+      setCalm(true);
       maybe();
     };
     let early = later(landed, EXIT_EARLIEST_MS - since);
@@ -386,7 +400,10 @@ export default function Loader({ art }: { art: string[] }) {
     later(onLoad, PAGE_WAIT_MS - since);
     later(() => {
       ready.waited = true;
-      maybe();
+      if (world || exiting) return maybe();
+      // the printed name has to be laid out before the letters can fly onto it
+      printName(true);
+      requestAnimationFrame(() => requestAnimationFrame(maybe));
     }, WORLD_WAIT_MS);
 
     return () => {

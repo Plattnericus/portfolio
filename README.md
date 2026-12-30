@@ -45,7 +45,7 @@ A 3D world you fly through by scrolling, drawn entirely in text characters.</p>
 
 | | |
 | --- | --- |
-| **Loader** | The intro of the very first plattnericus.dev, with the exit of lenis.dev. On black, the five letters of the name rise out of their slots in a zigzag, in orange. Under the curtain the real 3D wordmark waits, each letter in the same place; the curtain shoots up, every letter turns into its 3D self as the edge passes, and all of them fly into line. Server-rendered, so it moves from the first paint. It never leaves the name out: it waits for the world while it is coming, plays from the start in a tab opened in the background, lets a late world build the name up cell by cell, and without WebGL prints the name in the hero. |
+| **Loader** | The intro of the very first plattnericus.dev, with the exit of lenis.dev. On black, the five letters of the name rise out of their slots in a zigzag, in orange. Under the curtain the real 3D wordmark waits, each letter in the same place; the curtain shoots up, every letter turns into its 3D self as the edge passes, and all of them fly into line. Server-rendered, so it moves from the first paint. It never leaves the name out: it waits up to four seconds for the world and plays from the start in a tab opened in the background. Whenever the world cannot show the name (still loading, no WebGL, a shader the driver refuses, a lost graphics context) it is printed in the hero, and a world that comes after all builds it up cell by cell in its place. |
 | **Hero** | `NEXOR` as solid 3D letters, lit by the cursor, which also cuts glowing channels through them that grow back. Scrolling flies the camera through the O. |
 | **About** | "I build things that run.", printed row by row by an ASCII print head, while a build log runs beside it. |
 | **Tools** | The camera circles an object that becomes a symbol for each tool: an atom, a wireframe cube, `</>`, containers, a cloud, a network, a padlock. |
@@ -53,7 +53,7 @@ A 3D world you fly through by scrolling, drawn entirely in text characters.</p>
 | **Enter** | The name grows from a speck until the camera is inside the X, then falls away into hyperspace. |
 | **Work** | Every project as a colour ASCII film, with two live numbers of its own that count up as it arrives. Hover `source` and the screen prints real code from its repository instead. |
 | **All projects** | A terminal listing with a monitor beside it: the site preview under the cursor, or over `code`, a random excerpt of the real code. |
-| **Contact** | A giant `@` in 3D, a thin plate always facing the camera, and the address, large and plain, with a copy button. The `@` is only there for this: it builds up cell by cell as the camera turns to it, so it never shows behind the projects. A fast wheel or trackpad scroll comes to rest here once; one more scroll goes on, and the `@` falls apart into characters before the footer comes in. |
+| **Contact** | A giant `@` in 3D, one round tube that turns a little after the cursor, with a light running along its line from the a out through the ring, like a message on its way, and the address, large and plain, with a copy button. The `@` is only there for this: it builds up cell by cell as the camera turns to it, so it never shows behind the projects. A fast wheel or trackpad scroll comes to rest here once; one more scroll goes on, and the `@` falls apart into characters before the footer comes in. |
 | **Footer** | One screen on every device: the links as a file tree, a quote, and the name mirrored in water in characters that ripples under the cursor. |
 | **404** | A black hole with a lensed accretion disk that slowly pulls the page in. |
 
@@ -160,7 +160,8 @@ Measured on the production build in Chrome on the development machine.
 **Loading.**
 
 - three.js and the world are a chunk of their own, asked for as soon as the page starts and evaluated in a task of their own, not in the one that hydrates the page.
-- The world's shaders compile in parallel, off the thread that draws the page (`KHR_parallel_shader_compile`), from the moment the page mounts, so a refresh never stalls the loader's letters. Its distance fields are built in slices of a few milliseconds.
+- The world's shaders compile in parallel, off the thread that draws the page (`KHR_parallel_shader_compile`), from the moment the page mounts, so a refresh never stalls the loader's letters. The very first frame, for which the driver still has to build its pipelines (about 0.15 s the first time a machine sees the shaders), is drawn once the letters have landed and nothing moves. Its distance fields are built a few milliseconds per frame.
+- When the fonts arrive, every headline sets itself up in a frame of its own. Fonts that hang are waited for four seconds; the headlines are then drawn in the fallback, and again once the fonts are there.
 - The loader's letters are drawn on the server; the page's script never computes them.
 - Behind the loader's closed curtain the world rests, and the 3D letters follow the clock of the printed letters' own CSS transition, so the two cannot drift apart.
 - The shell and everything hidden are separate chunks, loaded once the loader is gone and the browser is idle.

@@ -1,6 +1,7 @@
 import { GlyphCanvas } from "./glyph-canvas";
 import { NOISE } from "./glyphs";
 import { Shape } from "./shape";
+import { onLateFonts } from "../fonts";
 import { isCoarse, onFrame, prefersReducedMotion } from "../loop";
 import { C } from "../palette";
 import { REST_PIXEL, WEATHER, type Settle } from "../seasons";
@@ -125,6 +126,7 @@ export class AsciiTitle {
   private settled = 0;
   private settleOff: (() => void) | null = null;
   private offStore: () => void;
+  private offFonts: () => void;
   private w = 0;
   private h = 0;
   /** which cells are lit, by index */
@@ -178,6 +180,9 @@ export class AsciiTitle {
       this.settle = s.weather ? WEATHER[s.weather].settle : null;
       this.settled = 0;
       if (this.shown && !this.off) this.settleIn();
+    });
+    this.offFonts = onLateFonts(() => {
+      if (this.shown) this.build();
     });
     this.ro = new ResizeObserver(() => this.layout());
     this.ro.observe(host);
@@ -786,6 +791,7 @@ export class AsciiTitle {
 
   destroy() {
     this.offStore();
+    this.offFonts();
     this.settleOff?.();
     this.off?.();
     this.fallOff?.();

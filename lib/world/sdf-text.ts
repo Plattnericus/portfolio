@@ -85,7 +85,7 @@ const TOPS_ACROSS = 360;
 /**
  * Renders `text` centred into a w x h canvas, then turns it into a signed
  * distance field whose width maps to `worldWidth`. The work is cut into
- * short tasks (a few ms each), so the page stays responsive while the
+ * short tasks (a few ms a frame), so the page stays responsive while the
  * loader runs, even on a slow phone.
  */
 export async function textField(
@@ -142,7 +142,7 @@ export async function textField(
     }
   }
   await nextTask();
-  const breathe = slicer(4);
+  const breathe = slicer();
   const dOut = await edt(inside, w, h, breathe);
   const dIn = await edt(outside, w, h, breathe);
   const scale = opts.worldWidth / w;
@@ -196,7 +196,7 @@ export async function digitField(family: string, worldDigitWidth: number, weight
     inside[i] = a ? 1 : 0;
     outside[i] = a ? 0 : 1;
   }
-  const breathe = slicer(4);
+  const breathe = slicer();
   const dOut = await edt(inside, w, h, breathe);
   const dIn = await edt(outside, w, h, breathe);
   const scale = worldDigitWidth / slotW;

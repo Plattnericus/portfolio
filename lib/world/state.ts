@@ -36,6 +36,49 @@ let waiting: ((w: World) => void)[] = [];
 let failed = false;
 let failing: (() => void)[] = [];
 
+/*
+ * The name printed in the hero (Hero.tsx) stands in for the wordmark
+ * whenever the world cannot show it: no WebGL, a world that is late, a
+ * graphics context the browser has taken away.
+ */
+let printed = false;
+const printing = new Set<(on: boolean) => void>();
+
+export function printName(on: boolean) {
+  if (on === printed) return;
+  printed = on;
+  printing.forEach((f) => f(on));
+}
+
+/** calls back now and on every change */
+export function onPrintName(fn: (on: boolean) => void): () => void {
+  printing.add(fn);
+  fn(printed);
+  return () => {
+    printing.delete(fn);
+  };
+}
+
+/*
+ * The world's very first frame makes the GPU build its pipelines, which
+ * holds up everything on screen for a moment. It is drawn while nothing
+ * moves: once the loader's letters have landed.
+ */
+let calm = false;
+let calming: (() => void)[] = [];
+
+export function setCalm(on: boolean) {
+  calm = on;
+  if (!on) return;
+  const ready = calming;
+  calming = [];
+  ready.forEach((f) => f());
+}
+
+export function whenCalm(): Promise<void> {
+  return calm ? Promise.resolve() : new Promise((res) => calming.push(res));
+}
+
 /** resolves with the world as soon as there is one */
 export function whenWorld(): Promise<World> {
   return current ? Promise.resolve(current) : new Promise((res) => waiting.push(res));
@@ -61,6 +104,7 @@ export function setWorld(w: World | null) {
   if (!w) return;
   failed = false;
   failing = [];
+  printName(false);
   const ready = waiting;
   waiting = [];
   ready.forEach((res) => res(w));
@@ -70,6 +114,7 @@ export function setWorld(w: World | null) {
 export function failWorld() {
   if (current) return;
   failed = true;
+  printName(true);
   const gone = failing;
   failing = [];
   gone.forEach((f) => f());

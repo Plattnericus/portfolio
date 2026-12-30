@@ -23,6 +23,9 @@ export const SCREEN = { hw: 2.0, hh: 1.5, x: 2.7, turn: 0.55 };
 export const CUTS = 12;
 export const LETTERS = 8;
 
+/** how long the line is that draws the @ (see alongAt), world units */
+export const AT_LENGTH = 23.93;
+
 export const fullVertex = /* glsl */ `
   varying vec2 vUv;
   void main() {
@@ -62,6 +65,8 @@ export const sceneFragment = /* glsl */ `
   uniform vec2 uTextSize;
   uniform float uAtYaw;
   uniform float uAtGone;
+  // where on its line the light is that runs through the @ (see alongAt)
+  uniform float uAtPulse;
   uniform sampler2D tDigits;
   uniform vec2 uDigitSlot;
   uniform vec3 uDigits;
@@ -144,20 +149,36 @@ export const sceneFragment = /* glsl */ `
     vec2 e1 = r * vec2(cos(a0 + span), sin(a0 + span));
     return min(length(p - e0), length(p - e1));
   }
-  // the @, drawn as strokes rather than taken from a font: a round a with
-  // its stem, a tail out to the right, and the big ring that starts there
-  // and runs all the way round, open at the lower right. Exact, so it reads
-  // the same on every machine and needs no texture.
-  #define AT_R 2.55
-  #define AT_W 0.42
-  #define AT_FOOT -0.78
+  // the @, drawn as one line rather than taken from a font: once round the
+  // bowl of the a, down its stem, through a hook to the right and into the
+  // big ring, which runs all the way round and ends open at the lower right.
+  // Exact, so it reads the same on every machine and needs no texture.
+  #define AT_R 2.6
+  #define AT_W 0.33
+  #define AT_FOOT -0.2
+  #define AT_HOOK 0.8
+  #define AT_FROM -0.077
+  #define AT_SPAN 5.36
   float sdAt(vec2 p) {
-    float bowl = abs(length(p - vec2(-0.3, 0.0)) - 1.0);
-    float stem = sdSeg2(p, vec2(0.7, 1.0), vec2(0.7, AT_FOOT));
-    float a0 = asin(AT_FOOT / AT_R);
-    float tail = sdSeg2(p, vec2(0.7, AT_FOOT), vec2(AT_R * cos(a0), AT_FOOT));
-    float ring = sdArc2(p, AT_R, a0, 5.55);
-    return min(min(bowl, stem), min(tail, ring)) - AT_W;
+    float bowl = abs(length(p) - 1.0);
+    float stem = sdSeg2(p, vec2(1.0, 1.0), vec2(1.0, AT_FOOT));
+    float hook = sdArc2(p - vec2(1.0 + AT_HOOK, AT_FOOT), AT_HOOK, 3.1415927, 3.1415927);
+    float ring = sdArc2(p, AT_R, AT_FROM, AT_SPAN);
+    return min(min(bowl, stem), min(hook, ring));
+  }
+  // how far along that line the point p of the @ is, in world units
+  // (AT_LENGTH in this file is all of it)
+  float alongAt(vec2 p) {
+    vec2 h = p - vec2(1.0 + AT_HOOK, AT_FOOT);
+    float bowl = abs(length(p) - 1.0);
+    float stem = sdSeg2(p, vec2(1.0, 1.0), vec2(1.0, AT_FOOT));
+    float hook = sdArc2(h, AT_HOOK, 3.1415927, 3.1415927);
+    float ring = sdArc2(p, AT_R, AT_FROM, AT_SPAN);
+    float d = min(min(bowl, stem), min(hook, ring));
+    if (d == ring) return 9.99 + mod(atan(p.y, p.x) - AT_FROM + 0.2, 6.2831853) * AT_R - 0.2 * AT_R;
+    if (d == hook) return 7.48 + (mod(atan(h.y, h.x), 6.2831853) - 3.1415927) * AT_HOOK;
+    if (d == stem) return 7.28 - p.y;
+    return mod(atan(p.y, p.x), 6.2831853);
   }
   // a cone through the slab, wide at the front: the walls face the camera
   // a little, so the hot cut stays visible. Not an exact distance; the
@@ -397,26 +418,28 @@ export const sceneFragment = /* glsl */ `
     // comes in and falls apart before the footer; uAtGone 1 is none of it)
     if (uAtGone < 0.999) {
       vec3 q = p - vec3(0.0, 0.0, ZA);
-      // turned to face the camera (uAtYaw), so it is always seen square on;
-      // only a breath of sway, never enough to show its sides
-      q.xz *= rot(uAtYaw + sin(uTime * 0.45) * 0.03);
-      q.yz *= rot(sin(uTime * 0.31) * 0.02);
-      float bx = sdBox(q, vec3(AT_R + AT_W + 0.2, AT_R + AT_W + 0.2, 0.8));
-      // a thin plate: seen square on, only its face shows, no inner walls
-      float d = bx > 0.5 ? bx : extrude(sdAt(q.xy) + 0.05, q.z, 0.12) - 0.05;
+      // turned to face the camera, give or take a little (uAtYaw, World)
+      q.xz *= rot(uAtYaw);
+      q.yz *= rot(sin(uTime * 0.31) * 0.06);
+      float bx = sdBox(q, vec3(AT_R + AT_W + 0.2, AT_R + AT_W + 0.2, AT_W + 0.2));
+      // a round tube along the line: no flat face, no inner walls, so the
+      // light always models it
+      float d = bx > 0.5 ? bx : length(vec2(sdAt(q.xy), q.z)) - AT_W;
       if (d < res.x) res = vec2(d, 4.0);
     }
     return res;
   }
 
+  // map() once in a loop instead of four times in a row: the compiler
+  // copies it into every call, and the driver then needs twice as long for
+  // the first frame. The odd start keeps it from unrolling the loop again.
   vec3 normalAt(vec3 p) {
-    vec2 e = vec2(0.003, -0.003);
-    return normalize(
-      e.xyy * map(p + e.xyy).x +
-      e.yyx * map(p + e.yyx).x +
-      e.yxy * map(p + e.yxy).x +
-      e.xxx * map(p + e.xxx).x
-    );
+    vec3 n = vec3(0.0);
+    for (int i = min(0, int(uTime)); i < 4; i++) {
+      vec3 e = 2.0 * vec3(float(((i + 3) >> 1) & 1), float((i >> 1) & 1), float(i & 1)) - 1.0;
+      n += e * map(p + e * 0.003).x;
+    }
+    return normalize(n);
   }
 
   void main() {
@@ -514,8 +537,23 @@ export const sceneFragment = /* glsl */ `
       vec3 hot = mix(vec3(1.0, 0.28, 0.1), vec3(1.0, 0.82, 0.55), heat * heat);
       col = mix(col, hot * (0.75 + diff * 0.6 + spec), heat);
     }
-    if (m > 3.5 && m < 5.5) {
-      col *= vec3(1.0, 0.72, 0.6);
+    if (m > 3.5 && m < 4.5) {
+      // the @ brings its own light, from the top left of the view and a
+      // little from the cursor, and no fog: as bright on a phone, where it
+      // stands further off
+      vec3 K = normalize(uCamU * 0.62 - uCamR * 0.5 - uCamF * 0.6);
+      float lit = max(dot(n, normalize(K + L * 0.45)), 0.0);
+      col = mix(vec3(0.78, 0.33, 0.2), vec3(1.0, 0.84, 0.72), smoothstep(0.15, 1.0, lit));
+      // a light runs along the line, from the a out through the ring, like a
+      // message on its way; what it has passed cools down behind it
+      vec3 q = p - vec3(0.0, 0.0, ZA);
+      q.xz *= rot(uAtYaw);
+      q.yz *= rot(sin(uTime * 0.31) * 0.06);
+      float behind = uAtPulse - alongAt(q.xy);
+      float glow = behind > 0.0 ? exp(-behind * 0.75) : smoothstep(-0.3, 0.0, behind);
+      col = mix(col, vec3(1.0, 0.97, 0.93), glow);
+      ao = 1.0;
+      fog = 1.0;
     } else if (m > 2.5 && m < 3.5) {
       // the object takes a little warmth
       col *= mix(vec3(1.0), vec3(1.0, 0.7, 0.55), 0.35);

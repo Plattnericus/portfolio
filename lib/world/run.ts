@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { family, fontsReady } from "@/lib/fonts";
+import { family, fontsLoaded } from "@/lib/fonts";
 import { onFrame, pointer } from "@/lib/loop";
 import { ScrollTrigger, getLenis, scrollToTarget } from "@/lib/motion";
 import { markSecret } from "@/lib/secrets";
@@ -8,7 +8,7 @@ import { viewH, viewW } from "@/lib/viewport";
 import { nextTask } from "@/lib/yield";
 import { buildKeys, samplePath, wordSpan, type Key } from "./path";
 import { CUTS, Z } from "./shaders";
-import { failWorld, getWorld, setWorld, worldState } from "./state";
+import { failWorld, getWorld, printName, setWorld, whenCalm, worldState } from "./state";
 import { World, type QuietRect } from "./world";
 
 /**
@@ -117,7 +117,35 @@ export function runWorld(canvas: HTMLCanvasElement, reduced: boolean): () => voi
     world?.resize(window.innerWidth, window.innerHeight);
   };
 
-  (async () => {
+  // the browser may take the graphics context away (a driver reset, sleep,
+  // too many tabs) and paints the canvas white while it is gone. So it is
+  // hidden, and the name printed instead if it does not come back at once.
+  // three.js picks up a context that does; a world that was still being
+  // built when it went is built again
+  const LOST_MS = 600;
+  let lost = 0;
+  const onLost = (e: Event) => {
+    // (otherwise the browser never gives it back)
+    e.preventDefault();
+    canvas.style.visibility = "hidden";
+    if (!world || getWorld() !== world) return;
+    world.dropQueued();
+    window.clearTimeout(lost);
+    lost = window.setTimeout(() => printName(true), LOST_MS);
+  };
+  const onRestored = () => {
+    window.clearTimeout(lost);
+    canvas.style.visibility = "";
+    if (!world) return void start();
+    if (getWorld() !== world) return;
+    // without a GPU nothing is drawn unless something changed: this did
+    drawn = "";
+    printName(false);
+  };
+  canvas.addEventListener("webglcontextlost", onLost);
+  canvas.addEventListener("webglcontextrestored", onRestored);
+
+  const start = async () => {
     // in a task of its own, not in the one every component starts in (and
     // React may mount this twice in development: the first one goes first)
     await nextTask();
@@ -128,18 +156,21 @@ export function runWorld(canvas: HTMLCanvasElement, reduced: boolean): () => voi
     // page without it, and says so: the loader then goes on without it
     try {
       world = new World(canvas, family("mono"));
+      world.still = reduced;
       await nextTask();
       if (disposed) return;
       const warm = world.warm();
-      await fontsReady();
+      await fontsLoaded();
       if (disposed) return;
       await world.build(family("display"));
       if (disposed) return;
       world.resize(window.innerWidth, window.innerHeight);
       await warm;
       if (disposed) return;
-      await world.prime();
+      await world.prime(whenCalm());
       if (disposed) return;
+      // a driver that refuses a shader draws nothing at all, without a word
+      if (world.broken) throw new Error("a shader did not compile");
     } catch (e) {
       if (disposed) return;
       console.warn("the world could not be built", e);
@@ -277,7 +308,8 @@ export function runWorld(canvas: HTMLCanvasElement, reduced: boolean): () => voi
 
       world.render(time, dt, pointer.moved ? { x: pointer.sx, y: pointer.sy } : null);
     });
-  })();
+  };
+  void start();
 
   window.addEventListener("resize", onResize);
   // a click sends a shock ring through the characters
@@ -315,7 +347,16 @@ export function runWorld(canvas: HTMLCanvasElement, reduced: boolean): () => voi
     offFrame?.();
     window.removeEventListener("resize", onResize);
     ScrollTrigger.removeEventListener("refresh", rebuild);
+    canvas.removeEventListener("webglcontextlost", onLost);
+    canvas.removeEventListener("webglcontextrestored", onRestored);
+    window.clearTimeout(lost);
     if (world && getWorld() === world) setWorld(null);
     world?.dispose();
+    // browsers keep only so many contexts and take the oldest away: once the
+    // page is really gone, give this one back at once
+    const gone = world;
+    window.setTimeout(() => {
+      if (gone && !canvas.isConnected) gone.renderer.forceContextLoss();
+    });
   };
 }

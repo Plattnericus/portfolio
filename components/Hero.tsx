@@ -6,25 +6,20 @@ import { ScrollTrigger, gsap, scrollToTarget } from "@/lib/motion";
 import { scramble } from "@/lib/scramble";
 import { site } from "@/lib/site";
 import { store } from "@/lib/store";
-import { worldOrNone } from "@/lib/world/state";
+import { onPrintName } from "@/lib/world/state";
 
 /**
  * The wordmark itself lives in the world; under it only what this is, and
- * a falling cue that the way on is down. A browser that cannot draw the
- * world gets the name printed in characters instead (the loader's letters
- * fly onto it), so the name is always there.
+ * a falling cue that the way on is down. While the world cannot show the
+ * wordmark (no WebGL, still loading, its context lost) the name is printed
+ * in characters instead (the loader's letters fly onto it), so the name is
+ * always there; it fades once the world has it.
  */
 export default function Hero({ art }: { art: string[] }) {
   const root = useRef<HTMLElement>(null);
-  const [noWorld, setNoWorld] = useState(false);
+  const [print, setPrint] = useState<"none" | "on" | "off">("none");
 
-  useEffect(() => {
-    let on = true;
-    worldOrNone().then((w) => on && !w && setNoWorld(true));
-    return () => {
-      on = false;
-    };
-  }, []);
+  useEffect(() => onPrintName((on) => setPrint((was) => (on ? "on" : was === "none" ? "none" : "off"))), []);
 
   useEffect(() => {
     const el = root.current;
@@ -56,8 +51,8 @@ export default function Hero({ art }: { art: string[] }) {
   return (
     <section ref={root} id="hero" className="hero" data-section="hero">
       <h1 className="sr-only">Nexor / Plattnericus, fullstack developer</h1>
-      {noWorld && (
-        <div className="hero-word" aria-hidden="true">
+      {print !== "none" && (
+        <div className={`hero-word${print === "off" ? " is-off" : ""}`} aria-hidden="true">
           {art.map((letter, i) => (
             <pre key={i}>{letter}</pre>
           ))}
